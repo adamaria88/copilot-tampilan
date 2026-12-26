@@ -48,7 +48,11 @@ const BATAS = {
 const aman = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const teks = (s = '') => aman(s).replace(/\([+\-−]\)\s*(?=\d|Rp)/g, '').replace(/\+(?=[\d.,]+ (?:ke|to) )/g, '').replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
 // Tanda di depan angka menentukan warnanya. "(-)" dan "(+)" dipakai bila angkanya tidak bertanda, seperti posisi di Google.
+let persen = new Set(); // perubahan di baris @banding, seperti "−78%"
 const nilai = (s = '') => {
+  // "(-)78%" adalah penurunan bila @banding di visual yang sama turun 78%. Tingkat seperti "(-)4,8%" tetap tanpa tanda.
+  const p = s.match(/^\(([+\-−])\)\s*(\d+%)/), t = p && (p[1] === '+' ? '+' : '−') + p[2];
+  if (persen.has(t)) s = t + s.slice(p[0].length);
   const paksa = s.match(/^\(([+\-−])\)\s*/);
   const tanda = paksa ? paksa[1] : (s.match(/^[+\-−](?=\s*(?:Rp)?\s*\d)/) || [''])[0];
   return { kelas: tanda === '+' ? 'pos' : tanda ? 'neg' : '', isi: teks(paksa ? s.slice(paksa[0].length) : s).replace(/^-/, '−') };
@@ -151,6 +155,7 @@ const gambar = () => {
     else if (blok.length && blok[blok.length - 1][2] && !/^(sorot|tebakan|cek|sumber)$/.test(blok[blok.length - 1][0])) blok[blok.length - 1][2].push(b.split('|').map(s => s.trim()));
     else blok.push(['', `<p>${teks(b)}</p>`]);
   }
+  persen = new Set(blok.filter(([n, k]) => n === 'banding' && k.split(' | ').length === 2).flatMap(([, , r]) => r.map(ubah)));
   const html = blok.map(([n, k, r]) => n ? BLOK[n](k, r, en ? 'to' : 'ke') : k).join('');
   const gaya = document.createElement('style'), utama = document.createElement('main');
   gaya.textContent = CSS;
