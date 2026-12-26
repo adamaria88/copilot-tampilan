@@ -45,6 +45,7 @@ const BATAS = {
   sebab: ['Penyebabnya belum terbukti.', 'The cause is not proven.'],
   skor: ['Diukur seminggu sekali. Tes otomatis, bukan data pengunjung asli. Beda di bawah 10 poin itu naik turun biasa.', 'Measured once a week. Automatic test, not real visitor data. A difference below 10 points is normal.']
 };
+const KODE = `(?:${Object.keys(BATAS).join('|')})`;
 const aman = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const teks = (s = '') => aman(s).replace(/( \| )+/g, ', ').replace(/\([+\-−]\)\s*(?=\d|Rp)/g, '').replace(/\+(?=[\d.,]+ (?:ke|to) )/g, '').replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
 // Tanda di depan angka menentukan warnanya. "(-)" dan "(+)" dipakai bila angkanya tidak bertanda, seperti posisi di Google.
@@ -71,11 +72,20 @@ const angka = (s = '') => {
 // "(Nov)" adalah periode, "(Target)" dan "(Desktop)" bukan.
 const WAKTU = /\b(jan(uari)?|feb(ruari)?|mar(et)?|apr(il)?|mei|may|jun[ie]?|jul[iy]?|agu(stus)?|aug(ust)?|sep(t|tember)?|okt(ober)?|oct(ober)?|nov(ember)?|des(ember)?|dec(ember)?|hari|minggu|bulan|tahun|kemarin|days?|weeks?|months?|years?)\b/i;
 const hanyaAngka = (s = '') => /^(Rp ?)?\d[\d.,]*( ?(%|[a-z]+))?$/i.test(s);
+const KE = /\s*(?:→|->|\bke\b|\bto\b)\s*/;
 const perubahan = (s = '') => /^\(?[+\-−]/.test(s);
 const pisah = r => r.length === 1 && /^-+$/.test(r[0]);
 const ribuan = (s = '') => s.replace(/^((?:Rp ?)?)([1-9]\d{4,})(?![\d.,])/i, (_, a, n) => a + n.replace(/\B(?=(\d{3})+$)/g, en ? ',' : '.'));
 // Claude sesekali menulis @banding tanpa judul kolom, tanpa baris kecil, atau dengan "vs" (uji 26 Des 2026). Angkanya tidak boleh hilang.
 const susun = (k, b, isi) => {
+  const sel = k.split(' | '); // baris pertama yang tertulis di baris judul
+  const awal = sel.length > 2 && sel.slice(0, 2).every(s => s[0] === '(') ? 2 : 0;
+  if (sel.length > 2 && sel.slice(awal + 1).some(hanyaAngka)) b.unshift(sel.slice(awal)), k = sel.slice(0, awal).join(' | ');
+  // "23.600 ke 20.100" di satu sel adalah dua angka, kecuali bila angkanya sudah ada di sel berikutnya.
+  b = b.map(r => {
+    const n = r.findIndex((s, i) => i && s.split(KE).length === 2 && s.split(KE).every(hanyaAngka));
+    return n < 1 || n > 2 || r.slice(n + 1).some(s => hanyaAngka(s) && !/%$/.test(s)) ? r : [r[0], n === 2 ? r[1] : '', ...r[n].split(KE), ...r.slice(n + 1)];
+  });
   if (!k && b[0] && b[0].length === 2 && b[0].every(s => s[0] === '(' || /^(target|tercapai|sebelum|terbaru)/i.test(s))) k = b.shift().join(' | ');
   let kunci = k.split(/ \| | vs\.? /i).filter(Boolean), judul = '';
   b = b.map(r => !pisah(r) && hanyaAngka(r[1]) && hanyaAngka(r[2]) && (r.length === 3 || (r.length === 4 && perubahan(r[3]))) ? [r[0], '', ...r.slice(1)] : r);
@@ -93,6 +103,8 @@ const susun = (k, b, isi) => {
 // Kolom perubahan yang kosong dihitung dari dua angkanya. Persen dan posisi tidak: selisihnya bukan persen.
 const ubah = r => {
   const a = angka(r[2]), b = angka(r[3]);
+  // "41%" tanpa tanda di kolom perubahan mendapat tandanya bila hitungannya cocok.
+  if (/^\d[\d.,]*%$/.test(r[4] || '') && a && b !== a && Math.abs(Math.abs(b / a - 1) * 100 - angka(r[4])) <= 1) return (b > a ? '+' : '−') + r[4];
   if (r[4] || !a || !/\d/.test(r[3] || '') || /%/.test(r[2] + r[3]) || /posisi|urutan|position|rank/i.test(r[0])) return r[4];
   const p = Math.round((b / a - 1) * 100);
   return (p > 0 ? '+' : p < 0 ? '−' : '') + Math.abs(p) + '%';
@@ -106,9 +118,10 @@ const BLOK = {
   tebakan: k => `<p class="sorot"><em>${teks(k)}</em></p>`,
   cek: k => `<p class="cek">${/^(perlu dicek|needs a check)/i.test(k) ? '' : en ? 'Needs a check: ' : 'Perlu dicek: '}${teks(k)}</p>`,
   sumber: k => {
-    const [asal, ...sel] = k.split(' | '), kode = sel.join(', ');
+    // Kode boleh tertulis dalam kurung atau sesudah koma, bukan hanya di sel kedua.
+    const [asal, ...sel] = k.replace(new RegExp(`\\s*[,.;(]\\s*(${KODE}(?:\\s*[,;]\\s*${KODE})*)\\)?\\.?(?= \\| |$)`, 'i'), ' | $1').split(' | '), kode = sel.join(', ').replace(/^\((.*)\)$/, '$1');
     const batas = []; // kode, lalu batas dengan kata-kata Claude sendiri, yang boleh memuat koma dan titik
-    const bebas = kode.replace(new RegExp(`(^|[,.;])\\s*(${Object.keys(BATAS).join('|')})\\s*(?=[,.;]|$)`, 'gi'), (_, a, n) => ((sebab || !/sebab/i.test(n)) && batas.push(BATAS[n.toLowerCase()][+en]), '')).replace(/^[\s,.;]+/, '');
+    const bebas = kode.replace(new RegExp(`(^|[,.;])\\s*(${KODE})\\s*(?=[,.;]|$)`, 'gi'), (_, a, n) => ((sebab || !/sebab/i.test(n)) && batas.push(BATAS[n.toLowerCase()][+en]), '')).replace(/^[\s,.;]+/, '');
     if (/pagespeed|lighthouse/i.test(asal) && !batas.includes(BATAS.skor[+en])) batas.push(BATAS.skor[+en]);
     if (bebas) batas.push(teks(bebas[0].toUpperCase() + bebas.slice(1)) + (/[.!?]$/.test(bebas) ? '' : '.'));
     return `<small>${teks(asal)}${batas.length ? (/[.!?]$/.test(asal) ? ' ' : '. ') + batas.join(' ') : ''}</small>`;
@@ -160,8 +173,22 @@ const BLOK = {
     const catatan = [awal && `${en ? 'The axis starts at' : 'Sumbu mulai dari'} ${awal.toLocaleString(en ? 'en' : 'id')}.`, z < b.length && (en ? 'Dashed line: incomplete data.' : 'Garis putus-putus: data belum lengkap.')].filter(Boolean).join(' ');
     return `<svg viewBox="0 0 680 236" style="width:100%;overflow:visible;font-size:16px" fill="CanvasText"><path d="M20 190H636" stroke="var(--garisbantu)"/><g fill="none" stroke="var(--biru)" stroke-width="5" stroke-linejoin="round"><polyline points="${t.slice(0, z).join(' ')}"/>${z < b.length ? `<polyline points="${t.slice(z - 1).join(' ')}" stroke-dasharray="9 7"/>` : ''}</g>${titik(0)}${titik(akhir)}</svg>${catatan ? `<small>${catatan}</small>` : ''}`;
   },
-  chat: (k, b, ke) => `<div class="chat"><p class="tanya">${teks(k)}</p>` + b.map((r, n) => `<p><small>${[en ? 'Before' : 'Sebelum', en ? 'After' : 'Sesudah'][n]}</small>${r.map(teks).join(' | ')}</p>`).join('') + '</div>',
+  chat: (k, b, ke) => `<div class="chat"><p class="tanya">${teks(k)}</p>` + b.map((r, n) => `<p><small>${[en ? 'Before' : 'Sebelum', en ? 'After' : 'Sesudah'][n] || ''}</small>${r.map(teks).join(' | ')}</p>`).join('') + '</div>',
   tabel: (k, b) => `<table><tr>${k.split(' | ').map(h => `<th>${teks(h)}</th>`).join('')}</tr>${b.map(r => `<tr>${r.map(c => { const x = nilai(c); return `<td${x.kelas ? ` class="${x.kelas}"` : ''}>${x.isi}</td>`; }).join('')}</tr>`).join('')}</table>`
+};
+
+// Pengaman: sel yang katanya tidak ada di gambar ditulis sebagai paragraf, supaya salah tulis tidak pernah menghilangkan isi.
+const kata = s => (s.toLowerCase().match(/\p{L}{3,}|\d[\d.,]*/gu) || []).map(w => w.replace(/[.,]/g, ''));
+const hilang = (isi, html) => {
+  const ada = new Set(kata(html.replace(/<a href="([^"]*)"[^>]*>/g, ' $1 ').replace(/<[^>]+>/g, ' ').replace(/&\w+;/g, ' ')));
+  let nama = '';
+  return isi.split('\n').flatMap(b => {
+    const m = b.match(/^@(\w+):?\s*(.*)$/);
+    if (m) nama = NAMA[m[1].toLowerCase()] || m[1].toLowerCase();
+    if (nama === 'garis' && !m) return []; // grafik garis hanya menulis titik pertama dan terakhir
+    return (m ? m[2] : b).split(' | ').filter((s, n) => !(nama === 'alur' && !n && IKON[s.toLowerCase()]) &&
+      kata(nama === 'sumber' ? s.replace(new RegExp(`\\b${KODE}\\b`, 'gi'), '') : s).some(w => !ada.has(w)));
+  });
 };
 
 const gambar = () => {
@@ -179,9 +206,13 @@ const gambar = () => {
     else if (blok.length && blok[blok.length - 1][2] && !/^(sorot|tebakan|cek|sumber)$/.test(blok[blok.length - 1][0])) blok[blok.length - 1][2].push(b.split('|').map(s => s.trim()));
     else blok.push(['', `<p>${teks(b)}</p>`]);
   }
+  for (const x of blok) if (x[2]) x[2] = x[2].filter(r => r.length < 2 || !r.every(s => /^:?-{2,}:?$/.test(s))); // pemisah tabel markdown
+  for (const x of blok) if (/^(tugas|alur|bagian|garis)$/.test(x[0]) && x[1].includes(' | ')) x[2].unshift(x[1].split(' | ')), x[1] = ''; // baris pertama yang tertulis di baris "@"
   for (const x of blok) if (x[0] === 'banding') x.splice(1, 2, ...susun(x[1], x[2], isi));
   persen = new Set(blok.filter(([n, k]) => n === 'banding' && k.kunci).flatMap(([, , r]) => r.map(ubah)));
-  const html = blok.map(([n, k, r]) => n ? BLOK[n](k, r, en ? 'to' : 'ke') : k).join('');
+  const bagian = blok.map(([n, k, r]) => n ? BLOK[n](k, r, en ? 'to' : 'ke') : k), sisa = hilang(isi, bagian.join(' '));
+  if (sisa.length) bagian.splice(blok[blok.length - 1][0] === 'sumber' ? -1 : bagian.length, 0, ...sisa.map(s => `<p>${teks(s)}</p>`));
+  const html = bagian.join('');
   const gaya = document.createElement('style'), utama = document.createElement('main');
   gaya.textContent = CSS;
   utama.innerHTML = html;
