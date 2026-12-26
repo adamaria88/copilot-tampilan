@@ -1,0 +1,9 @@
+{
+  "name": "copilot-tampilan",
+  "version": "1.0.0",
+  "description": "File gaya untuk visual",
+  "files": ["tampilan.css"],
+  "style": "tampilan.css",
+  "license": "UNLICENSED",
+  "repository": "github:adamaria88/copilot-tampilan"
+}
