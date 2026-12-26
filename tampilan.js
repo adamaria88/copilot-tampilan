@@ -212,7 +212,8 @@ const gambar = () => {
   persen = new Set(blok.filter(([n, k]) => n === 'banding' && k.kunci).flatMap(([, , r]) => r.map(ubah)));
   const bagian = blok.map(([n, k, r]) => n ? BLOK[n](k, r, en ? 'to' : 'ke') : k), sisa = hilang(isi, bagian.join(' '));
   if (sisa.length) bagian.splice(blok[blok.length - 1][0] === 'sumber' ? -1 : bagian.length, 0, ...sisa.map(s => `<p>${teks(s)}</p>`));
-  const html = bagian.join('');
+  // Alamat web panjang boleh pindah baris sesudah "/", supaya tabel tidak melebar di HP. Label pendek seperti "7/10" di grafik tetap utuh.
+  const html = bagian.join('').replace(/>[^<]+/g, t => t.replace(/[^\s>]{20,}/g, s => s.replace(/([\w.-])\/(?=[\w-])/g, '$1/<wbr>')));
   const gaya = document.createElement('style'), utama = document.createElement('main');
   gaya.textContent = CSS;
   utama.innerHTML = html;
