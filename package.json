@@ -1,9 +1,10 @@
 {
   "name": "copilot-tampilan",
   "version": "1.0.0",
-  "description": "File gaya untuk visual",
-  "files": ["tampilan.css"],
-  "style": "tampilan.css",
+  "description": "Menggambar visual dari teks pendek",
+  "files": ["tampilan.js"],
+  "main": "tampilan.js",
+  "jsdelivr": "tampilan.js",
   "license": "UNLICENSED",
   "repository": "github:adamaria88/copilot-tampilan"
 }
